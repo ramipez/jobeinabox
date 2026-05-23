@@ -46,8 +46,10 @@ RUN --mount=type=secret,id=api_keys \
         acl \
         apache2 \
         build-essential \
+        cabal-install \
         fp-compiler \
         git \
+        ghc \
         libapache2-mod-php \
         nano \
         nodejs \
