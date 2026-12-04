@@ -1,104 +1,50 @@
-# Jobe-in-a-box: a Dockerised Jobe server (see https://github.com/trampgeek/jobe)
-# With thanks to David Bowes (d.h.bowes@lancaster.ac.uk) who did all the hard work
-# on this originally.
+FROM trampgeek/jobeinabox:latest
 
-FROM docker.io/ubuntu:24.04
+# Install GHC (modern Haskell compiler) and Hugs 98 (Sep 2006).
+# Hugs is no longer in Ubuntu 26.04, so we pull it from Ubuntu 22.04 Jammy universe,
+# where it was last packaged (98.200609.21-6, same Sep 2006 release, pre-built 64-bit).
+RUN echo "deb [trusted=yes] http://archive.ubuntu.com/ubuntu jammy universe" \
+        > /etc/apt/sources.list.d/jammy-universe.list \
+    && apt-get update -qq \
+    && apt-get install -y --no-install-recommends ghc swi-prolog \
+    && apt-get install -y --no-install-recommends -t jammy hugs \
+    && rm /etc/apt/sources.list.d/jammy-universe.list \
+    && apt-get update -qq \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
-# https://github.com/opencontainers/image-spec/blob/master/annotations.md
-LABEL \
-    org.opencontainers.image.authors="richard.lobb@canterbury.ac.nz,j.hoedjes@hva.nl,d.h.bowes@herts.ac.uk" \
-    org.opencontainers.image.title="JobeInABox" \
-    org.opencontainers.image.description="JobeInABox" \
-    org.opencontainers.image.documentation="https://github.com/trampgeek/jobeinabox" \
-    org.opencontainers.image.source="https://github.com/trampgeek/jobeinabox"
+# Install Pharo 10 (headless VM + image) into /opt/pharo.
+# The get.pharo.org script downloads the 64-bit VM, the image, and the sources file.
+# Keep Pharo10.0-64bit-28169ae.sources (38 MB) — SourceFileArray startUp: looks for
+# it next to the image; without it, MorphicUIManager inform: deadlocks headless mode.
+# PharoTask::compile() symlinks it into each run's workdir at runtime.
+# Remove the generic Pharo.sources symlink (redundant, the specific-named file is used).
+# chmod o+rX makes the whole tree readable by the Jobe sandbox users.
+RUN apt-get update -qq \
+    && apt-get install -y --no-install-recommends wget ca-certificates unzip \
+    && mkdir -p /opt/pharo \
+    && cd /opt/pharo \
+    && wget -qO- https://get.pharo.org/64/100+vm | bash \
+    && rm -f Pharo.sources \
+    && chmod -R o+rX /opt/pharo \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
-ARG TZ=Pacific/Auckland
-ARG JOBE_VERSION=master
-# Set up the (apache) environment variables
-ENV APACHE_RUN_USER=www-data
-ENV APACHE_RUN_GROUP=www-data
-ENV APACHE_LOG_DIR=/var/log/apache2
-ENV APACHE_LOCK_DIR=/var/lock/apache2
-ENV APACHE_PID_FILE=/var/run/apache2.pid
-ENV LANG=C.UTF-8
+# Add Haskell (GHC), Hugs 98, Prolog, and Pharo task files to the Jobe Libraries directory.
+# The find command locates the Libraries dir dynamically so this Dockerfile
+# remains correct regardless of where jobeinabox installs Jobe.
+COPY HaskellTask.php /tmp/HaskellTask.php
+COPY HugsTask.php   /tmp/HugsTask.php
+COPY PrologTask.php /tmp/PrologTask.php
+COPY PharoTask.php  /tmp/PharoTask.php
 
-# Copy apache virtual host file for later use
-COPY 000-jobe.conf /
-# Copy test script
-COPY container-test.sh /
-
-# Mount secrets
-# Set timezone
-# Install extra packages
-# Redirect apache logs to stdout
-# Configure apache
-# Configure php
-# Get jobe
-# Handle jobe API keys
-# Install jobe
-# Clean up
-RUN --mount=type=secret,id=api_keys \
-    export API_KEYS=`cat /run/secrets/api_keys | tr '\n' ' '` && \
-    ln -snf /usr/share/zoneinfo/"$TZ" /etc/localtime && \
-    echo "$TZ" > /etc/timezone && \
-    apt-get update && \
-    apt-get --no-install-recommends install -yq \
-        acl \
-        apache2 \
-        build-essential \
-        fp-compiler \
-        git \
-        libapache2-mod-php \
-        nano \
-        nodejs \
-        octave \
-        default-jdk \
-        php \
-        php-cli \
-        php-mbstring \
-        php-intl \
-        python3 \
-        python3-pip \
-        python3-setuptools \
-        pylint \
-        sqlite3 \
-        sudo \
-        tzdata \
-        unzip && \
-    pylint --reports=no --score=n --generate-rcfile > /etc/pylintrc && \
-    ln -sf /proc/self/fd/1 /var/log/apache2/access.log && \
-    ln -sf /proc/self/fd/1 /var/log/apache2/error.log && \
-    sed -i "s/export LANG=C/export LANG=$LANG/" /etc/apache2/envvars && \
-    sed -i '1 i ServerName localhost' /etc/apache2/apache2.conf && \
-    sed -i 's/ServerTokens\ OS/ServerTokens \Prod/g' /etc/apache2/conf-enabled/security.conf && \
-    sed -i 's/ServerSignature\ On/ServerSignature \Off/g' /etc/apache2/conf-enabled/security.conf && \
-    rm /etc/apache2/sites-enabled/000-default.conf && \
-    mv /000-jobe.conf /etc/apache2/sites-enabled/ && \
-    mkdir -p /var/crash && \
-    chmod 777 /var/crash && \
-    echo '<!DOCTYPE html><html lang="en"><title>Jobe</title><h1>Jobe</h1></html>' > /var/www/html/index.html && \
-    git clone --single-branch --branch ${JOBE_VERSION} https://github.com/trampgeek/jobe.git /var/www/html/jobe && \
-    apache2ctl start && \
-    cd /var/www/html/jobe && \
-    if [ ! -z "${API_KEYS}" ]; then \
-        sed -i 's/$require_api_keys = false/$require_api_keys = true/' /var/www/html/jobe/app/Config/Jobe.php && \
-        sed -i "s/'2AAA7A.*/$API_KEYS/" /var/www/html/jobe/app/Config/Jobe.php \
-    ; fi && \
-    /usr/bin/python3 /var/www/html/jobe/install --max_uid=500 && \
-    chown -R ${APACHE_RUN_USER}:${APACHE_RUN_GROUP} /var/www/html && \
-    apt-get -y autoremove --purge && \
-    apt-get -y clean && \
-    rm -rf /var/lib/apt/lists/*
-
-# Expose apache
-EXPOSE 80
-
-# Healthcheck every minute, minimaltest.py should complete within 2 seconds
-# If you're running docker version 25.0 or later, you could consider
-# changing the following line to
-# HEALTHCHECK --start-period=30s --start-interval=5s --interval=5m --timeout=2s \
-HEALTHCHECK --interval=1m --timeout=2s \
-    CMD /usr/bin/python3 /var/www/html/jobe/minimaltest.py || exit 1
-
-# Start apache
-CMD ["/usr/sbin/apache2ctl", "-D", "FOREGROUND"]
+RUN JOBE_LIBS=$(find /var /home /srv 2>/dev/null \
+        -name "LanguageTask.php" -path "*/Libraries/*" \
+        | head -1 | xargs -r dirname) \
+    && echo "Installing language tasks into: $JOBE_LIBS" \
+    && cp /tmp/HaskellTask.php "$JOBE_LIBS/HaskellTask.php" \
+    && cp /tmp/HugsTask.php   "$JOBE_LIBS/HugsTask.php" \
+    && cp /tmp/PrologTask.php "$JOBE_LIBS/PrologTask.php" \
+    && cp /tmp/PharoTask.php  "$JOBE_LIBS/PharoTask.php" \
+    && rm /tmp/HaskellTask.php /tmp/HugsTask.php /tmp/PrologTask.php /tmp/PharoTask.php \
+    && mkdir -p /var/www/.config && chown www-data:www-data /var/www/.config

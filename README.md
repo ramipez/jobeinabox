@@ -1,4 +1,25 @@
-# JobeInABox
+# JobeInABox — extended language support (ramipez fork)
+
+This fork extends [trampgeek/jobeinabox](https://github.com/trampgeek/jobeinabox)
+with additional language support: **GHC Haskell**, **Hugs 98**, **SWI-Prolog**, and **Pharo 10**.
+
+## Added languages
+
+| Language ID | Runtime | Notes |
+|---|---|---|
+| `haskell` | GHC (compiled) | Renames source to `.hs`; 15 s CPU / 500 MB |
+| `hugs` | Hugs 98 interpreter | Pulled from Ubuntu 22.04 Jammy universe |
+| `prolog` | SWI-Prolog | `-q -t halt -f` flags; 15 s CPU / 500 MB |
+| `pharo` | Pharo 10 (headless VM) | eval mode; 30 s CPU / 500 MB |
+
+The custom `Dockerfile` extends `trampgeek/jobeinabox:latest`.
+The original base `Dockerfile` (builds from Ubuntu 24.04) is preserved as `Dockerfile.base`.
+
+Part of [ramipez/coderunner-ppr](https://github.com/ramipez/coderunner-ppr) — used as a git submodule and Docker build context.
+
+---
+
+# JobeInABox (original)
 
 ![Docker Stars](https://img.shields.io/docker/stars/trampgeek/jobeinabox.svg)
 ![Docker Pulls](https://img.shields.io/docker/pulls/trampgeek/jobeinabox.svg)
